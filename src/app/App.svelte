@@ -1722,6 +1722,7 @@
   async function applyGenerate(mode: GenerateMode, v: GenerateValues) {
     generateMode = null;
     prefs.set(KEY_GENERATE, v);
+    if (inWave() && mode !== "silence") return generateIntoWave(mode, v);
     const doc = session.current;
     if (!doc) return;
     const at = playheadNow();
@@ -1751,6 +1752,33 @@
       channels: v.channels,
     });
     await placeFiles([path], editor.current().selectedTrack, at);
+  }
+
+  /** Tone or noise in the Waveform editor: replaces the selection, or goes in at the playhead. */
+  async function generateIntoWave(mode: "tone" | "noise", v: GenerateValues) {
+    const d = wave.current;
+    const file = waveFile.current()?.path;
+    if (!d || !file) return;
+    const sel = waveSel();
+    const at = sel?.[0] ?? wavePlayhead();
+    const cut = Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\"));
+    const sep = file.includes("\\") ? "\\" : "/";
+    const what = mode === "tone" ? `Tone ${Math.round(v.frequency)} Hz` : `${v.noise === "pink" ? "Pink" : "White"} noise`;
+    const stamp = new Date().toISOString().replace(/[-:.]/g, "").replace("T", "-").slice(0, 18);
+    const path = `${file.slice(0, cut)}${sep}Generated${sep}${what} ${stamp}.wav`;
+    const channels = (d.media[0]?.channels ?? v.channels) === 1 ? 1 : 2;
+    await generateAudio(path, {
+      kind: mode === "tone" ? "tone" : v.noise,
+      seconds: v.seconds,
+      frequency: v.frequency,
+      levelDb: v.levelDb,
+      sampleRate: d.sample_rate,
+      channels,
+    });
+    if (sel && !(await waveEdit("Delete", deleteRange(d, sel[0], sel[1], uuid)))) return;
+    const media = { id: uuid(), path, relative_path: null, sample_rate: d.sample_rate, channels, length: Math.round(v.seconds * d.sample_rate) };
+    const r = insertFile(wave.current!, at, media, what, uuid);
+    if (r && (await waveEdit("Generate", r.op))) waveSetSelection([at, at + r.length], at);
   }
 
   // Clip > Time Stretch.
@@ -7545,16 +7573,16 @@
         run: () => {
           generateMode = "tone";
         },
-        enabled: () => !inWave() && session.current !== null,
-        reason: () => "Generate works in the Multitrack editor.",
+        enabled: () => (inWave() ? wave.current !== null : session.current !== null),
+        reason: () => (inWave() ? "Open or create an audio file first." : "Open or create a session first."),
       }),
       actions.register({
         id: "fx.gen.noise",
         run: () => {
           generateMode = "noise";
         },
-        enabled: () => !inWave() && session.current !== null,
-        reason: () => "Generate works in the Multitrack editor.",
+        enabled: () => (inWave() ? wave.current !== null : session.current !== null),
+        reason: () => (inWave() ? "Open or create an audio file first." : "Open or create a session first."),
       }),
       actions.register({
         id: "fx.gen.silence",
@@ -8669,6 +8697,7 @@
   {@const mode = generateMode}
   <GenerateDialog
     {mode}
+    waveform={inWave()}
     initial={generateDefaults()}
     trackName={selectedTrackDoc()?.name ?? null}
     selection={mode === "silence" && timeSel() ? (timeSel()!.end - timeSel()!.start) / (session.current?.sample_rate ?? 48000) : null}

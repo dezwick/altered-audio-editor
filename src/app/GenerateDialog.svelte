@@ -26,6 +26,8 @@
 
   interface Props {
     mode: GenerateMode;
+    /** True in the Waveform editor. */
+    waveform?: boolean;
     initial: GenerateValues;
     trackName: string | null;
     /** Seconds of the time selection, when there is one. */
@@ -34,7 +36,7 @@
     onClose: () => void;
   }
 
-  const { mode, initial, trackName, selection = null, onApply, onClose }: Props = $props();
+  const { mode, waveform = false, initial, trackName, selection = null, onApply, onClose }: Props = $props();
   // svelte-ignore state_referenced_locally
   let v = $state<GenerateValues>({ ...initial });
   // svelte-ignore state_referenced_locally
@@ -58,6 +60,8 @@
       Replaces the time selection with silence. Nothing moves; audio in the selection is removed.
     {:else if mode === "silence"}
       Makes room at the playhead. Clips after it move later; a clip under the playhead is split.
+    {:else if waveform}
+      Replaces the selection, or inserts at the playhead if nothing is selected.
     {:else}
       Creates a new audio file in the session's Generated folder and places it at the playhead{trackName ? ` on ${trackName}` : ""}.
     {/if}
